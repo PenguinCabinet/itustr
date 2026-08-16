@@ -86,7 +86,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 itustr
               </span>
               <span style={{ fontSize: 13, color: 'var(--primary)', fontWeight: 700 }}>
-                いつする？
+                いつスター
               </span>
               <span
                 style={{

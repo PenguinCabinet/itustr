@@ -1,6 +1,6 @@
-# itustr (いつする？) - Nostr分散型日程調整アプリ
+# itustr (いつスター) - Nostr分散型日程調整アプリ
 
-**itustr（いつする？）** は、Nostrプロトコルを活用したサーバーレス・分散型の日程調整GUIデスクトップアプリケーション（Wails + Go + React + TypeScript）です。
+**itustr（いつスター）** は、Nostrプロトコルを活用したサーバーレス・分散型の日程調整GUIデスクトップアプリケーション（Wails + Go + React + TypeScript）です。
 
 ---
 
