@@ -8,6 +8,8 @@ export function CreateSchedule(arg1:models.CreateScheduleRequest):Promise<models
 
 export function DeleteScheduleHistory(arg1:string):Promise<void>;
 
+export function ExportPrivateKey():Promise<string>;
+
 export function GenerateNewAccount():Promise<models.AccountInfo>;
 
 export function GetAccount():Promise<models.AccountInfo>;

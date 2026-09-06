@@ -14,6 +14,10 @@ export function DeleteScheduleHistory(arg1) {
   return window['go']['main']['App']['DeleteScheduleHistory'](arg1);
 }
 
+export function ExportPrivateKey() {
+  return window['go']['main']['App']['ExportPrivateKey']();
+}
+
 export function GenerateNewAccount() {
   return window['go']['main']['App']['GenerateNewAccount']();
 }

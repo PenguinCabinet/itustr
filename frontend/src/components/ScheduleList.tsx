@@ -236,9 +236,9 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({
         >
           {filteredList.map((item) => (
             <div
-              key={item.pollId}
+              key={item.eventId}
               className="card"
-              onClick={() => onSelectSchedule(item.pollId)}
+              onClick={() => onSelectSchedule(item.naddr || item.eventId)}
               style={{
                 cursor: 'pointer',
                 display: 'flex',
@@ -313,7 +313,7 @@ export const ScheduleList: React.FC<ScheduleListProps> = ({
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button
                     className="btn btn-icon btn-outline btn-sm"
-                    onClick={(e) => handleDelete(item.pollId, e)}
+                    onClick={(e) => handleDelete(item.eventId, e)}
                     title="履歴から削除"
                   >
                     <Trash2 size={14} color="#fca5a5" />

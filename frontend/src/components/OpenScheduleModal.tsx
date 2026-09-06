@@ -85,7 +85,7 @@ export const OpenScheduleModal: React.FC<OpenScheduleModalProps> = ({
             <div>
               <h3 style={{ fontSize: 16, margin: 0 }}>IDから日程を開く</h3>
               <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: 0 }}>
-                Poll ID、nevent、naddr、またはイベントIDを入力
+                信頼できる主催者から受け取った naddr / nevent / イベントIDを入力
               </p>
             </div>
           </div>

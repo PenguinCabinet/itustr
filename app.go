@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 
@@ -15,15 +16,17 @@ import (
 
 // App struct
 type App struct {
-	ctx         context.Context
-	store       *storage.Store
-	nostrClient *nostr.Client
-	mu          sync.RWMutex
+	ctx          context.Context
+	store        *storage.Store
+	nostrClient  *nostr.Client
+	mu           sync.RWMutex
+	schedules    map[string]models.Schedule
+	startupError error
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
-	return &App{}
+	return &App{schedules: make(map[string]models.Schedule)}
 }
 
 // startup is called when the app starts.
@@ -31,7 +34,8 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	store, err := storage.NewStore()
 	if err != nil {
-		println("Error initializing store:", err.Error())
+		a.startupError = err
+		return
 	}
 	a.store = store
 	a.nostrClient = nostr.NewClient()
@@ -40,8 +44,13 @@ func (a *App) startup(ctx context.Context) {
 	acc := a.store.GetAccount()
 	if acc.SecKey == "" {
 		newAcc, err := nostr.GenerateKeypair()
-		if err == nil {
-			_ = a.store.SetAccount(*newAcc)
+		if err != nil {
+			a.startupError = err
+			return
+		}
+		if err := a.store.SetAccount(*newAcc); err != nil {
+			a.startupError = err
+			return
 		}
 	}
 }
@@ -54,15 +63,19 @@ func (a *App) getActiveRelayURLs() []string {
 			active = append(active, r.URL)
 		}
 	}
-	if len(active) == 0 {
-		return []string{"wss://relay.damus.io", "wss://nos.lol"}
-	}
+
 	return active
 }
 
 // GetAccount returns current account info
-func (a *App) GetAccount() models.AccountInfo {
-	return a.store.GetAccount()
+func (a *App) GetAccount() (models.AccountInfo, error) {
+	if a.startupError != nil {
+		return models.AccountInfo{}, a.startupError
+	}
+	if a.store == nil {
+		return models.AccountInfo{}, errors.New("設定の初期化が完了していません")
+	}
+	return publicAccount(a.store.GetAccount()), nil
 }
 
 // GenerateNewAccount creates and sets a new Nostr keypair
@@ -74,7 +87,8 @@ func (a *App) GenerateNewAccount() (models.AccountInfo, error) {
 	if err := a.store.SetAccount(*acc); err != nil {
 		return models.AccountInfo{}, err
 	}
-	return *acc, nil
+	a.clearSchedules()
+	return publicAccount(*acc), nil
 }
 
 // ImportPrivateKey imports a key (nsec or hex)
@@ -92,7 +106,8 @@ func (a *App) ImportPrivateKey(key string) (models.AccountInfo, error) {
 	if err := a.store.SetAccount(*acc); err != nil {
 		return models.AccountInfo{}, err
 	}
-	return *acc, nil
+	a.clearSchedules()
+	return publicAccount(*acc), nil
 }
 
 // UpdateProfile modifies profile info and optionally publishes Kind 0 to relays
@@ -103,27 +118,32 @@ func (a *App) UpdateProfile(name, about, picture string, publishToNostr bool) (m
 	acc.Picture = strings.TrimSpace(picture)
 
 	if err := a.store.SetAccount(acc); err != nil {
-		return acc, err
+		return models.AccountInfo{}, err
 	}
 
 	if publishToNostr && acc.SecKey != "" {
 		relays := a.getActiveRelayURLs()
-		_ = a.nostrClient.PublishProfile(a.ctx, acc.SecKey, acc.Name, acc.About, acc.Picture, relays)
+		if err := a.nostrClient.PublishProfile(a.ctx, acc.SecKey, acc.Name, acc.About, acc.Picture, relays); err != nil {
+			return models.AccountInfo{}, err
+		}
 	}
 
-	return acc, nil
+	return publicAccount(acc), nil
 }
 
 // GetRelays returns all configured relays
 func (a *App) GetRelays() []models.RelayInfo {
+	if a.store == nil {
+		return nil
+	}
 	return a.store.GetRelays()
 }
 
 // AddRelay adds a new relay URL
 func (a *App) AddRelay(url string) ([]models.RelayInfo, error) {
 	url = strings.TrimSpace(url)
-	if !strings.HasPrefix(url, "ws://") && !strings.HasPrefix(url, "wss://") {
-		return nil, errors.New("relay URL must start with ws:// or wss://")
+	if _, err := nostr.ValidateRelays([]string{url}); err != nil {
+		return nil, err
 	}
 	if err := a.store.AddRelay(url); err != nil {
 		return nil, err
@@ -188,6 +208,7 @@ func (a *App) CreateSchedule(req models.CreateScheduleRequest) (*models.Schedule
 
 	// Save to local host history
 	summary := models.ScheduleSummary{
+		Naddr:     schedule.Naddr,
 		PollID:    schedule.PollID,
 		EventID:   schedule.EventID,
 		Title:     schedule.Title,
@@ -214,11 +235,13 @@ func (a *App) SubmitVote(req models.SubmitVoteRequest) (*models.ParticipantVote,
 		return nil, errors.New("poll ID is required")
 	}
 
-	relays := req.Relays
-	if len(relays) == 0 {
-		relays = a.getActiveRelayURLs()
+	a.mu.RLock()
+	schedule, ok := a.schedules[req.PollEventID]
+	a.mu.RUnlock()
+	if !ok || schedule.PollID != req.PollID || schedule.HostPubKey != req.HostPubKey {
+		return nil, errors.New("署名を検証済みの日程を開き直してください")
 	}
-	req.Relays = relays
+	req.Relays = schedule.Relays
 
 	if req.ParticipantName == "" {
 		if acc.Name != "" {
@@ -228,13 +251,14 @@ func (a *App) SubmitVote(req models.SubmitVoteRequest) (*models.ParticipantVote,
 		}
 	}
 
-	vote, err := a.nostrClient.PublishVote(a.ctx, acc.SecKey, req)
+	vote, err := a.nostrClient.PublishVote(a.ctx, acc.SecKey, req, schedule)
 	if err != nil {
 		return nil, err
 	}
 
 	// Save in participated schedules
 	summary := models.ScheduleSummary{
+		Naddr:        schedule.Naddr,
 		PollID:       req.PollID,
 		EventID:      req.PollEventID,
 		Title:        "日程調整",
@@ -257,15 +281,19 @@ func (a *App) SubmitVote(req models.SubmitVoteRequest) (*models.ParticipantVote,
 // GetSchedule fetches a schedule and its current votes
 func (a *App) GetSchedule(identifier string) (*models.ScheduleWithVotes, error) {
 	relays := a.getActiveRelayURLs()
-	res, err := a.nostrClient.FetchScheduleWithVotes(a.ctx, relays, identifier)
+	res, err := a.nostrClient.FetchScheduleWithVotes(a.ctx, relays, identifier, a.store.GetAccount().SecKey)
 	if err != nil {
 		return nil, err
 	}
 
+	a.mu.Lock()
+	a.schedules[res.Schedule.EventID] = res.Schedule
+	a.mu.Unlock()
 	// Update local cache summary
 	acc := a.store.GetAccount()
 	isHost := res.Schedule.HostPubKey == acc.PubKey
 	summary := models.ScheduleSummary{
+		Naddr:     res.Schedule.Naddr,
 		PollID:    res.Schedule.PollID,
 		EventID:   res.Schedule.EventID,
 		Title:     res.Schedule.Title,
@@ -287,14 +315,14 @@ func (a *App) GetSchedule(identifier string) (*models.ScheduleWithVotes, error) 
 
 // SubscribeSchedule starts listening for real-time votes
 func (a *App) SubscribeSchedule(pollId string, hostPubkey string, eventId string) error {
-	relays := a.getActiveRelayURLs()
-	dummySchedule := models.Schedule{
-		PollID:     pollId,
-		HostPubKey: hostPubkey,
-		EventID:    eventId,
+	a.mu.RLock()
+	schedule, ok := a.schedules[eventId]
+	a.mu.RUnlock()
+	if !ok || schedule.PollID != pollId || schedule.HostPubKey != hostPubkey {
+		return errors.New("検証済みの日程がありません")
 	}
 
-	a.nostrClient.StartLiveVoteSubscription(a.ctx, relays, dummySchedule, func(vote models.ParticipantVote) {
+	a.nostrClient.StartLiveVoteSubscription(a.ctx, schedule.Relays, schedule, a.store.GetAccount().SecKey, func(vote models.ParticipantVote) {
 		if a.ctx != nil {
 			runtime.EventsEmit(a.ctx, "nostr:vote", vote)
 		}
@@ -325,4 +353,22 @@ func (a *App) DeleteScheduleHistory(pollId string) error {
 // ParseNostrIdentifier parses any Nostr ID
 func (a *App) ParseNostrIdentifier(input string) (*models.ParsedNostrID, error) {
 	return nostr.ParseAnyNostrID(input)
+}
+
+func publicAccount(acc models.AccountInfo) models.AccountInfo {
+	acc.SecKey = ""
+	acc.Nsec = ""
+	return acc
+}
+
+// Only the explicit key-export action returns a secret to the UI.
+func (a *App) ExportPrivateKey() string { return a.store.GetAccount().Nsec }
+
+func (a *App) clearSchedules() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, s := range a.schedules {
+		a.nostrClient.StopLiveVoteSubscription(fmt.Sprintf("31923:%s:%s", s.HostPubKey, s.PollID))
+	}
+	a.schedules = make(map[string]models.Schedule)
 }

@@ -140,6 +140,9 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
           .filter((s) => s.length > 0)
       : [];
 
+    if (isTargeted && targetList.length === 0) {
+      showToast('暗号化する招待先の公開鍵を入力してください', 'error'); return;
+    }
     setLoading(true);
     try {
       const req = new models.CreateScheduleRequest({
@@ -159,7 +162,7 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
       });
 
       const res = await CreateSchedule(req);
-      showToast('Nostrリレーに日程をブロードキャストしました！', 'success');
+      showToast(`${res.relays.length}件のリレーが受理しました（選択: ${selectedRelays.length}件）`, 'success');
       onCreated(res);
     } catch (err: any) {
       console.error(err);
@@ -452,7 +455,7 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
                 checked={!isTargeted}
                 onChange={() => setIsTargeted(false)}
               />
-              全体に公開 (パブリック)
+              全体に公開 (本文・回答を誰でも閲覧可能)
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 14 }}>
               <input
@@ -461,14 +464,14 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
                 checked={isTargeted}
                 onChange={() => setIsTargeted(true)}
               />
-              特定ユーザーを指定 (pタグで招待)
+              招待制・本文と回答を暗号化 (主催者と招待者のみ)
             </label>
           </div>
 
           {isTargeted && (
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label">
-                招待対象ユーザーの npub または hex公開鍵 (1行に1つ入力)
+                本人に確認した npub または hex公開鍵 (1行に1つ・32人まで)。公開鍵・投稿時刻はリレーに見えます。
               </label>
               <textarea
                 rows={3}

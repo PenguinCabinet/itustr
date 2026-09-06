@@ -2,15 +2,17 @@
 
 **itustr（いつスター）** は、Nostrプロトコルを活用したサーバーレス・分散型の日程調整GUIデスクトップアプリケーション（Wails + Go + React + TypeScript）です。
 
+セキュリティ強化版では、招待制の日程・回答を暗号化し、署名・公開鍵・回答先を検証します。共有には `naddr` / `nevent` を使用してください。Poll ID単独では主催者を特定できないため開けません。旧平文の日程は自動で非公開にはなりません。保存方式、移行手順、保護範囲と制約は [SECURITY.md](SECURITY.md) を参照してください。
+
 ---
 
 ## 🌟 主な機能
 
 1. **ホストによる日程候補のブロードキャスト (Kind 31923)**:
    - イベント名、説明、場所/配信URL、複数の候補日時スロットを設定。
-   - 全体公開（パブリック）または特定ユーザー指定（`p` タグ招待）に対応。
+   - 全体公開、または招待者・主催者向けに本文と回答を暗号化する招待制に対応。
    - 複数リレーへの同時ブロードキャスト。
-   - `nevent1...`、`naddr1...`、Poll IDのワンクリック共有と定型文コピー。
+   - `nevent1...`、主催者公開鍵を含む `naddr1...` のワンクリック共有と定型文コピー。
 
 2. **参加者による 〇・△・× の回答とリアルタイム集計 (Kind 31925)**:
    - 調整さん（Chouseisan）ライクな直感的なマトリクスマルチ調整表。
@@ -37,7 +39,7 @@
 ## 🛠 技術スタック
 
 - **Backend / Desktop GUI**: [Wails v2](https://wails.io/) + [Go](https://golang.org/)
-- **Nostr Library**: `github.com/nbd-wtf/go-nostr` (NIP-01, NIP-19, NIP-52)
+- **Nostr Library**: `github.com/nbd-wtf/go-nostr` (NIP-01, NIP-19, NIP-44)。日程調整の内容は独自仕様で、NIP-52完全互換ではありません。
 - **Frontend**: React 19 + TypeScript + Vite
 - **Icons**: `lucide-react`
 - **Effects**: `canvas-confetti`
@@ -47,6 +49,15 @@
 ## 🚀 起動・ビルド方法
 
 ### 開発モード (Live Development)
+
+Wails CLIとGoモジュールは **v2.14.0** に揃えてください。
+
+```bash
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.14.0
+wails version
+```
+
+`wails version` が `v2.14.0` であることを確認してから起動します。古いCLIの `wails dev` はgo.modのWailsをCLIと同じ版に書き換えるため、WebView2依存との型不一致を起こします。その場合はCLI更新後に `go get github.com/wailsapp/wails/v2@v2.14.0` と `go mod tidy` を実行してください。
 
 - **Linux (Fedora / Ubuntu 24.04+ / Arch 等、WebKitGTK 4.1 環境)**:
   ```bash
@@ -79,8 +90,10 @@
 | 種類 | Event Kind | 役割 | 主なタグ |
 |---|---|---|---|
 | **日程調整募集** | `Kind 31923` | ホストによる候補日時の提示 | `d`: pollId, `option`: slotId + label, `title`, `description`, `location`, `p`: 招待公開鍵 |
-| **日程回答 (RSVP)** | `Kind 31925` | 参加者による 〇 / △ / × 回答 | `d`: `itustr_vote_<pollId>`, `a`: `31923:<hostPubkey>:<pollId>`, `p`: hostPubkey, `e`: pollEventId |
+| **日程回答 (RSVP)** | `Kind 31925` | 参加者による 〇 / △ / × 回答 | `d`: `itustr_vote_<hostPubkey>_<pollId>`, `a`: `31923:<hostPubkey>:<pollId>`, `p`: hostPubkey, `e`: pollEventId |
 | **ユーザー情報** | `Kind 0` | プロフィール（名前、アバター等） | - |
+
+招待制日程の公開タグは `d` と `t` のみです。機密情報は宛先別のNIP-44暗号文に格納します。公開鍵・投稿時刻・イベント参照関係などのメタデータは公開されます。
 
 ---
 

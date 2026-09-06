@@ -103,6 +103,8 @@ export namespace models {
 	    }
 	}
 	export class ParticipantVote {
+	    publishedRelays: string[];
+	    hostPubkey: string;
 	    eventId: string;
 	    pollId: string;
 	    pubkey: string;
@@ -119,6 +121,8 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.publishedRelays = source["publishedRelays"];
+	        this.hostPubkey = source["hostPubkey"];
 	        this.eventId = source["eventId"];
 	        this.pollId = source["pollId"];
 	        this.pubkey = source["pubkey"];
@@ -149,6 +153,7 @@ export namespace models {
 	    }
 	}
 	export class Schedule {
+	    encrypted: boolean;
 	    pollId: string;
 	    eventId: string;
 	    nevent: string;
@@ -171,6 +176,7 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.encrypted = source["encrypted"];
 	        this.pollId = source["pollId"];
 	        this.eventId = source["eventId"];
 	        this.nevent = source["nevent"];
@@ -207,6 +213,7 @@ export namespace models {
 		}
 	}
 	export class ScheduleSummary {
+	    naddr: string;
 	    pollId: string;
 	    eventId: string;
 	    title: string;
@@ -224,6 +231,7 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.naddr = source["naddr"];
 	        this.pollId = source["pollId"];
 	        this.eventId = source["eventId"];
 	        this.title = source["title"];
@@ -259,6 +267,7 @@ export namespace models {
 	    }
 	}
 	export class ScheduleWithVotes {
+	    syncWarning: string;
 	    schedule: Schedule;
 	    votes: ParticipantVote[];
 	    summaries: SlotSummary[];
@@ -270,6 +279,7 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.syncWarning = source["syncWarning"];
 	        this.schedule = this.convertValues(source["schedule"], Schedule);
 	        this.votes = this.convertValues(source["votes"], ParticipantVote);
 	        this.summaries = this.convertValues(source["summaries"], SlotSummary);

@@ -9,6 +9,7 @@ type CandidateSlot struct {
 
 // Schedule represents a Nostr-based schedule poll
 type Schedule struct {
+	Encrypted     bool            `json:"encrypted"`
 	PollID        string          `json:"pollId"`
 	EventID       string          `json:"eventId"`
 	Nevent        string          `json:"nevent"`
@@ -28,6 +29,8 @@ type Schedule struct {
 
 // ParticipantVote represents a user's answer (〇, ×, △) to the candidate slots
 type ParticipantVote struct {
+	PublishedRelays []string          `json:"publishedRelays"`
+	HostPubKey      string            `json:"hostPubkey"`
 	EventID         string            `json:"eventId"`
 	PollID          string            `json:"pollId"`
 	PubKey          string            `json:"pubkey"`
@@ -51,14 +54,16 @@ type SlotSummary struct {
 
 // ScheduleWithVotes encapsulates the schedule along with all received responses and aggregated summaries
 type ScheduleWithVotes struct {
-	Schedule  Schedule          `json:"schedule"`
-	Votes     []ParticipantVote `json:"votes"`
-	Summaries []SlotSummary     `json:"summaries"`
-	BestSlots []string          `json:"bestSlots"` // SlotIDs with top scores
+	SyncWarning string            `json:"syncWarning"`
+	Schedule    Schedule          `json:"schedule"`
+	Votes       []ParticipantVote `json:"votes"`
+	Summaries   []SlotSummary     `json:"summaries"`
+	BestSlots   []string          `json:"bestSlots"` // SlotIDs with top scores
 }
 
 // ScheduleSummary represents a brief summary of a schedule for list views
 type ScheduleSummary struct {
+	Naddr        string `json:"naddr"`
 	PollID       string `json:"pollId"`
 	EventID      string `json:"eventId"`
 	Title        string `json:"title"`

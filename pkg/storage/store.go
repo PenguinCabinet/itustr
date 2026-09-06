@@ -1,7 +1,13 @@
 package storage
 
 import (
+	"bytes"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"github.com/btcsuite/btcd/btcec/v2"
+	gonostr "github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip19"
 	"os"
 	"path/filepath"
 	"sync"
@@ -38,7 +44,9 @@ func NewStore() (*Store, error) {
 	var filePath string
 	if err == nil {
 		appDir := filepath.Join(configDir, "itustr")
-		_ = os.MkdirAll(appDir, 0755)
+		if err := os.MkdirAll(appDir, 0700); err != nil {
+			return nil, err
+		}
 		filePath = filepath.Join(appDir, "config.json")
 	} else {
 		filePath = "itustr_config.json"
@@ -53,7 +61,14 @@ func NewStore() (*Store, error) {
 		},
 	}
 
-	_ = s.load()
+	if err := s.load(); err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("設定を読み込めません。既存の鍵を保護するため起動を停止しました: %w", err)
+	}
+	if s.data.Account.SecKey != "" {
+		if err := s.Save(); err != nil {
+			return nil, err
+		}
+	}
 	return s, nil
 }
 
@@ -61,17 +76,28 @@ func (s *Store) load() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	bytes, err := os.ReadFile(s.filePath)
+	bytesData, err := os.ReadFile(s.filePath)
 	if err != nil {
 		return err
 	}
 
+	if bytes.HasPrefix(bytesData, []byte("ITUSTR-PROTECTED-1\n")) {
+		bytesData, err = unprotect(bytesData[len("ITUSTR-PROTECTED-1\n"):])
+		if err != nil {
+			return err
+		}
+	}
 	var data ConfigData
-	if err := json.Unmarshal(bytes, &data); err != nil {
+	if err := json.Unmarshal(bytesData, &data); err != nil {
 		return err
 	}
+	keyBytes, keyErr := hex.DecodeString(data.Account.SecKey)
+	var scalar btcec.ModNScalar
+	if keyErr != nil || len(keyBytes) != 32 || scalar.SetByteSlice(keyBytes) || scalar.IsZero() {
+		return fmt.Errorf("設定に有効な秘密鍵がありません。既存ファイルを上書きしません")
+	}
 
-	if len(data.Relays) == 0 {
+	if data.Relays == nil {
 		data.Relays = DefaultRelays()
 	}
 	if data.MySchedules == nil {
@@ -81,22 +107,58 @@ func (s *Store) load() error {
 		data.ParticipatedSchedules = make([]models.ScheduleSummary, 0)
 	}
 
+	if data.Account.SecKey != "" {
+		pub, err := gonostr.GetPublicKey(data.Account.SecKey)
+		if err != nil || (data.Account.PubKey != "" && pub != data.Account.PubKey) {
+			return fmt.Errorf("保存された鍵が不正です")
+		}
+		data.Account.PubKey = pub
+		data.Account.Npub, _ = nip19.EncodePublicKey(pub)
+		data.Account.Nsec, _ = nip19.EncodePrivateKey(data.Account.SecKey)
+	}
 	s.data = data
 	return nil
 }
 
 func (s *Store) Save() error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	bytes, err := json.MarshalIndent(s.data, "", "  ")
+	plain, err := json.MarshalIndent(s.data, "", "  ")
 	if err != nil {
 		return err
 	}
 
+	encrypted, err := protect(plain)
+	if err != nil {
+		return err
+	}
 	dir := filepath.Dir(s.filePath)
-	_ = os.MkdirAll(dir, 0755)
-	return os.WriteFile(s.filePath, bytes, 0644)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".itustr-*.tmp")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	if err := f.Chmod(0600); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(append([]byte("ITUSTR-PROTECTED-1\n"), encrypted...)); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name, s.filePath)
 }
 
 func (s *Store) GetAccount() models.AccountInfo {
@@ -172,7 +234,7 @@ func (s *Store) SaveMySchedule(summary models.ScheduleSummary) error {
 	s.mu.Lock()
 	exists := false
 	for i, sItem := range s.data.MySchedules {
-		if sItem.PollID == summary.PollID {
+		if sItem.EventID == summary.EventID {
 			s.data.MySchedules[i] = summary
 			exists = true
 			break
@@ -189,7 +251,7 @@ func (s *Store) SaveParticipatedSchedule(summary models.ScheduleSummary) error {
 	s.mu.Lock()
 	exists := false
 	for i, sItem := range s.data.ParticipatedSchedules {
-		if sItem.PollID == summary.PollID {
+		if sItem.EventID == summary.EventID {
 			s.data.ParticipatedSchedules[i] = summary
 			exists = true
 			break
@@ -218,7 +280,7 @@ func (s *Store) DeleteSchedule(pollId string) error {
 	s.mu.Lock()
 	myFiltered := make([]models.ScheduleSummary, 0, len(s.data.MySchedules))
 	for _, sItem := range s.data.MySchedules {
-		if sItem.PollID != pollId {
+		if sItem.EventID != pollId {
 			myFiltered = append(myFiltered, sItem)
 		}
 	}
@@ -226,7 +288,7 @@ func (s *Store) DeleteSchedule(pollId string) error {
 
 	partFiltered := make([]models.ScheduleSummary, 0, len(s.data.ParticipatedSchedules))
 	for _, sItem := range s.data.ParticipatedSchedules {
-		if sItem.PollID != pollId {
+		if sItem.EventID != pollId {
 			partFiltered = append(partFiltered, sItem)
 		}
 	}

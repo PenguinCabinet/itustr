@@ -19,15 +19,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ schedule, onClose }) => 
     setTimeout(() => setCopiedType(null), 2000);
   };
 
-  const formattedShareText = `【日程調整】${schedule.title}
-${schedule.description ? schedule.description + '\n' : ''}${schedule.location ? '📍 場所: ' + schedule.location + '\n' : ''}
-📅 候補日時:
-${schedule.slots.map((s, idx) => `  ${idx + 1}. ${s.label}`).join('\n')}
+  const formattedShareText = schedule.encrypted
+    ? `招待制の日程調整です。招待された鍵で開いてください。\nnostr:${schedule.naddr}`
+    : `【日程調整】${schedule.title}\n信頼できる主催者の公開鍵か確認して開いてください。\nnostr:${schedule.naddr}`;
 
-✨ 回答方法:
-itustr アプリで以下のIDまたはneventを読み込んで回答してください！
-ID: ${schedule.pollId}
-nostr:${schedule.nevent}`;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -93,26 +88,26 @@ nostr:${schedule.nevent}`;
             {schedule.title}
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-            候補日: {schedule.slots.length}件 | リレー: {schedule.relays?.length || 0}箇所に公開済
+            候補日: {schedule.slots.length}件 | リレー: {schedule.relays?.length || 0}箇所を利用
           </div>
         </div>
 
-        {/* Poll ID */}
+        {/* 主催者の公開鍵を含む naddr */}
         <div className="form-group">
-          <label className="form-label">Poll ID (アプリ内共有用)</label>
+          <label className="form-label">主催者の公開鍵を含む naddr (アプリ内共有用)</label>
           <div style={{ display: 'flex', gap: 8 }}>
             <input
               type="text"
               readOnly
-              value={schedule.pollId}
+              value={schedule.naddr}
               className="input-field mono"
               style={{ fontSize: 13 }}
             />
             <button
               className="btn btn-secondary"
-              onClick={() => copyToClipboard(schedule.pollId, 'Poll ID')}
+              onClick={() => copyToClipboard(schedule.naddr, 'naddr')}
             >
-              {copiedType === 'Poll ID' ? <Check size={16} color="#10b981" /> : <Copy size={16} />}
+              {copiedType === 'naddr' ? <Check size={16} color="#10b981" /> : <Copy size={16} />}
               <span>コピー</span>
             </button>
           </div>

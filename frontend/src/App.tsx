@@ -17,6 +17,7 @@ export const AppContent: React.FC = () => {
 
   const [account, setAccount] = useState<models.AccountInfo | null>(null);
   const [relays, setRelays] = useState<models.RelayInfo[]>([]);
+  const [startupError, setStartupError] = useState('');
 
   const [showOpenModal, setShowOpenModal] = useState(false);
   const [newlyCreatedSchedule, setNewlyCreatedSchedule] =
@@ -31,6 +32,7 @@ export const AppContent: React.FC = () => {
         setRelays(rels || []);
       } catch (err) {
         console.error('Error loading initial data:', err);
+        setStartupError(String(err));
       }
     };
     init();
@@ -43,7 +45,7 @@ export const AppContent: React.FC = () => {
 
   const handleScheduleCreated = (schedule: models.Schedule) => {
     setNewlyCreatedSchedule(schedule);
-    setSelectedScheduleId(schedule.pollId);
+    setSelectedScheduleId(schedule.naddr || schedule.nevent);
     setCurrentTab('detail');
   };
 
@@ -51,6 +53,12 @@ export const AppContent: React.FC = () => {
     setSelectedScheduleId(null);
     setCurrentTab('schedules');
   };
+
+  if (startupError) return <main className="card" role="alert" style={{ margin: 32 }}>
+    <h1>設定を安全に開けませんでした</h1>
+    <p>{startupError}</p>
+    <p>設定ファイルのバックアップとOSの鍵保管庫を確認してから、アプリを再起動してください。既存の鍵を新しい鍵で上書きする操作は行っていません。</p>
+  </main>;
 
   return (
     <div className="app-container">
@@ -84,6 +92,7 @@ export const AppContent: React.FC = () => {
 
         {currentTab === 'detail' && selectedScheduleId && (
           <ScheduleDetail
+            key={`${selectedScheduleId}:${account?.pubkey}`}
             identifier={selectedScheduleId}
             account={account}
             relays={relays}

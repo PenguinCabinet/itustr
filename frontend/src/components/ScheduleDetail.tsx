@@ -28,6 +28,7 @@ import {
 import { EventsOn, EventsOff } from '../../wailsjs/runtime/runtime';
 import { useToast } from '../context/ToastContext';
 import { ShareModal } from './ShareModal';
+import { mergeVote } from '../voteState';
 
 interface ScheduleDetailProps {
   identifier: string;
@@ -99,22 +100,15 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
     const hostPubkey = data.schedule.hostPubkey;
     const eventId = data.schedule.eventId;
 
-    SubscribeSchedule(pollId, hostPubkey, eventId);
+    SubscribeSchedule(pollId, hostPubkey, eventId).catch((err) => showToast(`ライブ接続失敗: ${err}`, 'error'));
 
     const handleVoteEvent = (vote: models.ParticipantVote) => {
-      console.log('Received live vote from Nostr:', vote);
-      showToast(`${vote.participantName || '参加者'} が回答を送信しました`, 'info');
+
 
       setData((prev) => {
         if (!prev) return prev;
-        // Merge or replace vote
-        const existingIdx = prev.votes.findIndex((v) => v.pubkey === vote.pubkey);
-        let updatedVotes = [...prev.votes];
-        if (existingIdx >= 0) {
-          updatedVotes[existingIdx] = vote;
-        } else {
-          updatedVotes.push(vote);
-        }
+        const updatedVotes = mergeVote(prev.schedule, prev.votes, vote);
+        if (updatedVotes === prev.votes) return prev;
 
         // Recalculate summaries
         const summaries = prev.schedule.slots.map((slot) => {
@@ -160,6 +154,7 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
             : [];
 
         return new models.ScheduleWithVotes({
+          syncWarning: prev.syncWarning,
           schedule: prev.schedule,
           votes: updatedVotes,
           summaries,
@@ -171,10 +166,10 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
     EventsOn('nostr:vote', handleVoteEvent);
 
     return () => {
-      UnsubscribeSchedule(pollId);
+      UnsubscribeSchedule(`31923:${hostPubkey}:${pollId}`);
       EventsOff('nostr:vote');
     };
-  }, [data?.schedule?.pollId]);
+  }, [data?.schedule?.eventId, account?.pubkey]);
 
   // Batch Answer Shortcuts
   const setAllAnswers = (val: 'yes' | 'maybe' | 'no') => {
@@ -204,7 +199,7 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
 
     setSubmittingVote(true);
     try {
-      const activeRelayUrls = relays.filter((r) => r.enabled).map((r) => r.url);
+      const activeRelayUrls = data.schedule.relays;
 
       const req = new models.SubmitVoteRequest({
         pollId: data.schedule.pollId,
@@ -227,18 +222,13 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
         });
       } catch (_) {}
 
-      showToast('回答をNostrリレーにブロードキャストしました！', 'success');
+      showToast(`${res.publishedRelays?.length || 0}/${activeRelayUrls.length}件のリレーが回答を受理しました`, 'success');
 
       // Update local state
       setData((prev) => {
         if (!prev) return prev;
-        const existingIdx = prev.votes.findIndex((v) => v.pubkey === res.pubkey);
-        let updatedVotes = [...prev.votes];
-        if (existingIdx >= 0) {
-          updatedVotes[existingIdx] = res;
-        } else {
-          updatedVotes.push(res);
-        }
+        const updatedVotes = mergeVote(prev.schedule, prev.votes, res);
+        if (updatedVotes === prev.votes) return prev;
 
         const summaries = prev.schedule.slots.map((slot) => {
           let yesCount = 0;
@@ -283,6 +273,7 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
             : [];
 
         return new models.ScheduleWithVotes({
+          syncWarning: prev.syncWarning,
           schedule: prev.schedule,
           votes: updatedVotes,
           summaries,
@@ -515,6 +506,7 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
         </div>
       </div>
 
+      {data.syncWarning && <div role="status" className="card" style={{ color: '#fbbf24' }}>{data.syncWarning}</div>}
       {/* The Matrix Table (調整表) */}
       <div className="card">
         <div
@@ -615,7 +607,9 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
                               {isMyRow && <span className="badge badge-purple" style={{ marginLeft: 6, fontSize: 10, padding: '1px 5px' }}>自分</span>}
                             </div>
                             <div className="mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>
-                              {vote.npub ? `${vote.npub.slice(0, 6)}...${vote.npub.slice(-3)}` : ''}
+                              <span style={{ overflowWrap: 'anywhere', display: 'block', maxWidth: 220 }}>{vote.npub}</span>
+                              <button type="button" className="btn btn-sm" onClick={() => navigator.clipboard.writeText(vote.npub)}>公開鍵をコピー</button>
+                              {schedule.targetPubkeys?.includes(vote.pubkey) && <span>招待鍵と一致</span>}
                             </div>
                           </div>
                         </div>
@@ -700,6 +694,13 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
         </div>
       </div>
 
+      <div className="card" style={{ overflowWrap: 'anywhere' }}>
+        <strong>{schedule.encrypted ? '招待制：本文と回答を暗号化' : '公開：本文と回答は誰でも閲覧可能'}</strong>
+        <p>主催者の公開鍵：{schedule.hostNpub}</p>
+        <button type="button" className="btn btn-secondary" onClick={() => navigator.clipboard.writeText(schedule.hostNpub)}>主催者の公開鍵をコピー</button>
+        <p>署名は鍵の所有を証明します。表示名は自己申告です。知っている本人の公開鍵と照合してください。</p>
+        {!schedule.encrypted && schedule.targetPubkeys?.length > 0 && <p>旧形式の日程です。招待者の回答だけを集計しますが、本文と回答は暗号化されません。機密情報には新しい招待制日程を作成してください。</p>}
+      </div>
       {/* Response / Voting Form */}
       <div className="card" style={{ border: '1px solid rgba(139, 92, 246, 0.4)' }}>
         <h2 style={{ fontSize: 18, display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
@@ -892,7 +893,7 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
             <button
               type="submit"
-              disabled={submittingVote}
+              disabled={submittingVote || (!!schedule.targetPubkeys?.length && schedule.hostPubkey !== account?.pubkey && !schedule.targetPubkeys.includes(account?.pubkey || ""))}
               className="btn btn-primary btn-lg"
               style={{ minWidth: 240 }}
             >

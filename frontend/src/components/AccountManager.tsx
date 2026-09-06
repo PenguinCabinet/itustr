@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   KeyRound,
   Shield,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { models } from '../../wailsjs/go/models';
 import {
+  ExportPrivateKey,
   GenerateNewAccount,
   ImportPrivateKey,
   UpdateProfile,
@@ -34,6 +35,18 @@ export const AccountManager: React.FC<AccountManagerProps> = ({
   const { showToast } = useToast();
 
   const [showNsec, setShowNsec] = useState(false);
+  const [exportedNsec, setExportedNsec] = useState('');
+  useEffect(() => { setExportedNsec(''); setShowNsec(false); }, [account?.pubkey]);
+  useEffect(() => {
+    if (!showNsec) return;
+    const timer = setTimeout(() => { setExportedNsec(''); setShowNsec(false); }, 30000);
+    return () => clearTimeout(timer);
+  }, [showNsec]);
+  const toggleSecret = async () => {
+    if (showNsec) { setExportedNsec(''); setShowNsec(false); return; }
+    try { setExportedNsec(await ExportPrivateKey()); setShowNsec(true); }
+    catch (err) { showToast(`秘密鍵の取得に失敗しました: ${err}`, 'error'); }
+  };
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   // Profile Edit
@@ -282,7 +295,7 @@ export const AccountManager: React.FC<AccountManagerProps> = ({
             <button
               type="button"
               className="btn btn-sm btn-outline"
-              onClick={() => setShowNsec(!showNsec)}
+              onClick={toggleSecret}
               style={{ padding: '2px 8px', fontSize: 11 }}
             >
               {showNsec ? <EyeOff size={12} /> : <Eye size={12} />}
@@ -294,13 +307,14 @@ export const AccountManager: React.FC<AccountManagerProps> = ({
             <input
               type={showNsec ? 'text' : 'password'}
               readOnly
-              value={account.nsec}
+              value={showNsec ? exportedNsec : '••••••••••••••••'}
               className="input-field mono"
               style={{ fontSize: 13 }}
             />
             <button
               className="btn btn-secondary"
-              onClick={() => copyToClipboard(account.nsec, 'nsec')}
+              disabled={!showNsec}
+              onClick={() => copyToClipboard(exportedNsec, 'nsec')}
             >
               {copiedField === 'nsec' ? <Check size={16} color="#10b981" /> : <Copy size={16} />}
               <span>コピー</span>
