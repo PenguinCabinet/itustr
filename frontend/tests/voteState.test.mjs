@@ -24,3 +24,15 @@ test('other schedules and uninvited identities cannot alter the table', () => {
     assert.equal(mergeVote(schedule, votes, { ...current, ...change, createdAt: 300 }), votes);
   }
 });
+
+test('NIP-52 merges independent candidates and rejects stale candidate revisions', () => {
+  const s = { ...schedule, protocol: 'nip52', slots: [{ id: 'a', eventId: 'rev-a' }, { id: 'b', eventId: 'rev-b' }] };
+  const a = { ...current, answers: { a: 'yes' }, answerVersions: { a: { createdAt: 200, eventId: 'b', referenceEventId: 'rev-a' } } };
+  const b = { ...current, createdAt: 100, eventId: 'c', answers: { b: 'maybe' }, answerVersions: { b: { createdAt: 100, eventId: 'c', referenceEventId: 'rev-b' } } };
+  const result = mergeVote(s, [a], b);
+  assert.deepEqual(result[0].answers, { a: 'yes', b: 'maybe' });
+  assert.equal(mergeVote(s, result, b), result);
+  const stale = { ...b, answerVersions: { b: { ...b.answerVersions.b, referenceEventId: 'old-revision' } } };
+  assert.equal(mergeVote(s, result, stale), result);
+  assert.deepEqual(mergeVote(s, [], stale), []);
+});

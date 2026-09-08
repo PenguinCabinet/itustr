@@ -24,7 +24,34 @@ export namespace models {
 	        this.picture = source["picture"];
 	    }
 	}
+	export class AnswerVersion {
+	    referenceEventId: string;
+	    eventId: string;
+	    createdAt: number;
+	    comment: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AnswerVersion(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.referenceEventId = source["referenceEventId"];
+	        this.eventId = source["eventId"];
+	        this.createdAt = source["createdAt"];
+	        this.comment = source["comment"];
+	    }
+	}
 	export class CandidateSlot {
+	    kind: number;
+	    address: string;
+	    eventId: string;
+	    author: string;
+	    start: number;
+	    end: number;
+	    startDate: string;
+	    endDate: string;
+	    timeZone: string;
 	    id: string;
 	    label: string;
 	    description: string;
@@ -35,6 +62,15 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.address = source["address"];
+	        this.eventId = source["eventId"];
+	        this.author = source["author"];
+	        this.start = source["start"];
+	        this.end = source["end"];
+	        this.startDate = source["startDate"];
+	        this.endDate = source["endDate"];
+	        this.timeZone = source["timeZone"];
 	        this.id = source["id"];
 	        this.label = source["label"];
 	        this.description = source["description"];
@@ -103,6 +139,7 @@ export namespace models {
 	    }
 	}
 	export class ParticipantVote {
+	    answerVersions: Record<string, AnswerVersion>;
 	    publishedRelays: string[];
 	    hostPubkey: string;
 	    eventId: string;
@@ -121,6 +158,7 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.answerVersions = this.convertValues(source["answerVersions"], AnswerVersion, true);
 	        this.publishedRelays = source["publishedRelays"];
 	        this.hostPubkey = source["hostPubkey"];
 	        this.eventId = source["eventId"];
@@ -133,6 +171,24 @@ export namespace models {
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class RelayInfo {
 	    url: string;
@@ -153,6 +209,8 @@ export namespace models {
 	    }
 	}
 	export class Schedule {
+	    kind: number;
+	    protocol: string;
 	    encrypted: boolean;
 	    pollId: string;
 	    eventId: string;
@@ -176,6 +234,8 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.protocol = source["protocol"];
 	        this.encrypted = source["encrypted"];
 	        this.pollId = source["pollId"];
 	        this.eventId = source["eventId"];

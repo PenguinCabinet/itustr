@@ -166,10 +166,10 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
     EventsOn('nostr:vote', handleVoteEvent);
 
     return () => {
-      UnsubscribeSchedule(`31923:${hostPubkey}:${pollId}`);
+      UnsubscribeSchedule(`${data.schedule.kind || 31923}:${hostPubkey}:${pollId}`);
       EventsOff('nostr:vote');
     };
-  }, [data?.schedule?.eventId, account?.pubkey]);
+  }, [data?.schedule?.eventId, data?.schedule?.slots.map(slot => slot.eventId).join(','), account?.pubkey]);
 
   // Batch Answer Shortcuts
   const setAllAnswers = (val: 'yes' | 'maybe' | 'no') => {
@@ -642,7 +642,7 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
 
                       {/* Comment */}
                       <td style={{ textAlign: 'left', fontSize: 13, color: 'var(--text-secondary)' }}>
-                        {vote.comment || '-'}
+                        {data.schedule.protocol === 'nip52' ? Object.entries(vote.answerVersions || {}).filter(([, v]) => v.comment).map(([id, v]) => <div key={id}><small>{schedule.slots.find((slot) => slot.id === id)?.label}</small><br />{v.comment}</div>) : vote.comment || '-'}
                       </td>
                     </tr>
                   );
@@ -695,6 +695,7 @@ export const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
       </div>
 
       <div className="card" style={{ overflowWrap: 'anywhere' }}>
+        <p>{schedule.protocol === 'nip52' ? 'NIP-52 カレンダー / RSVP' : schedule.encrypted ? '暗号化招待制（itustr独自拡張）' : '旧形式の日程（既存の回答に対応）'}</p>
         <strong>{schedule.encrypted ? '招待制：本文と回答を暗号化' : '公開：本文と回答は誰でも閲覧可能'}</strong>
         <p>主催者の公開鍵：{schedule.hostNpub}</p>
         <button type="button" className="btn btn-secondary" onClick={() => navigator.clipboard.writeText(schedule.hostNpub)}>主催者の公開鍵をコピー</button>

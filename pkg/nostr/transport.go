@@ -147,15 +147,21 @@ func liveVotes(ctx context.Context, relays []string, filters []gonostr.Filter, s
 			continue
 		}
 		old, exists := latest[vote.PubKey]
-		if exists && !newer(vote.CreatedAt, vote.EventID, old.CreatedAt, old.EventID) {
-			continue
-		}
 		if !exists && len(latest) >= 2000 {
 			continue
 		}
-		latest[vote.PubKey] = *vote
+		var previous *models.ParticipantVote
+		if exists {
+			previous = &old
+		}
+		merged, changed := mergeParticipantVote(previous, *vote)
+		if !changed {
+			continue
+		}
+		latest[vote.PubKey] = *merged
+
 		if ctx.Err() == nil {
-			receive(*vote)
+			receive(*merged)
 		}
 	}
 }

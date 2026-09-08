@@ -2,6 +2,15 @@ package models
 
 // CandidateSlot represents a single candidate date/time option
 type CandidateSlot struct {
+	Kind        int    `json:"kind"`
+	Address     string `json:"address"`
+	EventID     string `json:"eventId"`
+	Author      string `json:"author"`
+	Start       int64  `json:"start"`
+	End         int64  `json:"end"`
+	StartDate   string `json:"startDate"`
+	EndDate     string `json:"endDate"`
+	TimeZone    string `json:"timeZone"`
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	Description string `json:"description"`
@@ -9,6 +18,8 @@ type CandidateSlot struct {
 
 // Schedule represents a Nostr-based schedule poll
 type Schedule struct {
+	Kind          int             `json:"kind"`
+	Protocol      string          `json:"protocol"`
 	Encrypted     bool            `json:"encrypted"`
 	PollID        string          `json:"pollId"`
 	EventID       string          `json:"eventId"`
@@ -29,17 +40,25 @@ type Schedule struct {
 
 // ParticipantVote represents a user's answer (〇, ×, △) to the candidate slots
 type ParticipantVote struct {
-	PublishedRelays []string          `json:"publishedRelays"`
-	HostPubKey      string            `json:"hostPubkey"`
-	EventID         string            `json:"eventId"`
-	PollID          string            `json:"pollId"`
-	PubKey          string            `json:"pubkey"`
-	Npub            string            `json:"npub"`
-	ParticipantName string            `json:"participantName"`
-	Answers         map[string]string `json:"answers"` // slotId -> "yes" | "maybe" | "no"
-	Comment         string            `json:"comment"`
-	CreatedAt       int64             `json:"createdAt"`
-	UpdatedAt       int64             `json:"updatedAt"`
+	AnswerVersions  map[string]AnswerVersion `json:"answerVersions"`
+	PublishedRelays []string                 `json:"publishedRelays"`
+	HostPubKey      string                   `json:"hostPubkey"`
+	EventID         string                   `json:"eventId"`
+	PollID          string                   `json:"pollId"`
+	PubKey          string                   `json:"pubkey"`
+	Npub            string                   `json:"npub"`
+	ParticipantName string                   `json:"participantName"`
+	Answers         map[string]string        `json:"answers"` // slotId -> "yes" | "maybe" | "no"
+	Comment         string                   `json:"comment"`
+	CreatedAt       int64                    `json:"createdAt"`
+	UpdatedAt       int64                    `json:"updatedAt"`
+}
+
+type AnswerVersion struct {
+	ReferenceEventID string `json:"referenceEventId"`
+	EventID          string `json:"eventId"`
+	CreatedAt        int64  `json:"createdAt"`
+	Comment          string `json:"comment"`
 }
 
 // SlotSummary aggregates stats for a single candidate slot

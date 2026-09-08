@@ -368,7 +368,11 @@ func (a *App) clearSchedules() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, s := range a.schedules {
-		a.nostrClient.StopLiveVoteSubscription(fmt.Sprintf("31923:%s:%s", s.HostPubKey, s.PollID))
+		kind := s.Kind
+		if kind == 0 {
+			kind = nostr.KindSchedulePoll
+		}
+		a.nostrClient.StopLiveVoteSubscription(fmt.Sprintf("%d:%s:%s", kind, s.HostPubKey, s.PollID))
 	}
 	a.schedules = make(map[string]models.Schedule)
 }

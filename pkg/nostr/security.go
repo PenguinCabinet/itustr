@@ -90,7 +90,7 @@ func ValidateRelays(relays []string) ([]string, error) {
 }
 
 func validEvent(ev *gonostr.Event, kind int) error {
-	if ev == nil || ev.Kind != kind || len(ev.Content) > maxContent || len(ev.Tags) > 256 || int64(ev.CreatedAt) > time.Now().Unix()+120 {
+	if ev == nil || ev.Kind != kind || len(ev.Content) > maxContent || len(ev.Tags) > 512 || int64(ev.CreatedAt) > time.Now().Unix()+120 {
 		return errors.New("不正なイベントです")
 	}
 	if !ev.CheckID() {
@@ -122,7 +122,11 @@ func oneTag(ev *gonostr.Event, name string) (string, error) {
 }
 
 func coordinate(s models.Schedule) string {
-	return fmt.Sprintf("%d:%s:%s", KindSchedulePoll, s.HostPubKey, s.PollID)
+	kind := s.Kind
+	if kind == 0 {
+		kind = KindSchedulePoll
+	}
+	return fmt.Sprintf("%d:%s:%s", kind, s.HostPubKey, s.PollID)
 }
 func allowed(s models.Schedule, pub string) bool {
 	if len(s.TargetPubKeys) == 0 || s.HostPubKey == pub {
@@ -218,6 +222,11 @@ func decodeSchedule(ev *gonostr.Event, relays []string, secret string) (*models.
 		return nil, err
 	}
 	s.Encrypted = encrypted
+	s.Kind = ev.Kind
+	s.Protocol = "itustr-legacy"
+	if encrypted {
+		s.Protocol = "itustr-private-v1"
+	}
 	s.TargetPubKeys, err = NormalizePubkeys(s.TargetPubKeys)
 	if err != nil {
 		return nil, err
@@ -233,6 +242,9 @@ func decodeSchedule(ev *gonostr.Event, relays []string, secret string) (*models.
 }
 
 func parseAuthorizedVote(ev *gonostr.Event, s models.Schedule, secret string) (*models.ParticipantVote, error) {
+	if s.Protocol == ProtocolNIP52 {
+		return parseRSVP(ev, s)
+	}
 	if err := validEvent(ev, KindScheduleVote); err != nil {
 		return nil, err
 	}

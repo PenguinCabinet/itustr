@@ -193,6 +193,9 @@ func ParseAnyNostrID(input string) (*models.ParsedNostrID, error) {
 
 // PublishSchedule creates and publishes a schedule poll event
 func (c *Client) PublishSchedule(ctx context.Context, secKey string, hostName string, req models.CreateScheduleRequest) (*models.Schedule, error) {
+	if len(req.TargetPubKeys) == 0 {
+		return c.publishCalendar(ctx, secKey, hostName, req)
+	}
 	if !validSecret(secKey) {
 		return nil, errors.New("秘密鍵の範囲が不正です")
 	}
@@ -304,7 +307,7 @@ func (c *Client) PublishSchedule(ctx context.Context, secKey string, hostName st
 	nevent, _ := nip19.EncodeEvent(ev.ID, relays, pubKey)
 	naddr, _ := nip19.EncodeEntity(pubKey, KindSchedulePoll, pollID, relays)
 
-	schedule := &models.Schedule{
+	schedule := &models.Schedule{Kind: KindSchedulePoll, Protocol: "itustr-private-v1",
 		Encrypted:     len(req.TargetPubKeys) > 0,
 		PollID:        pollID,
 		EventID:       ev.ID,
@@ -327,6 +330,9 @@ func (c *Client) PublishSchedule(ctx context.Context, secKey string, hostName st
 
 // PublishVote creates and publishes an RSVP vote event for a schedule
 func (c *Client) PublishVote(ctx context.Context, secKey string, req models.SubmitVoteRequest, schedule models.Schedule) (*models.ParticipantVote, error) {
+	if schedule.Protocol == ProtocolNIP52 {
+		return c.publishRSVPs(ctx, secKey, req, schedule)
+	}
 	if !validSecret(secKey) {
 		return nil, errors.New("秘密鍵の範囲が不正です")
 	}
@@ -428,14 +434,19 @@ func (c *Client) FetchScheduleWithVotes(ctx context.Context, relays []string, id
 	if parsed.Type != "naddr" && parsed.Type != "nevent" && parsed.Type != "note" && parsed.Type != "hex" {
 		return nil, errors.New("Poll IDだけでは主催者を確認できません。naddr または nevent を使用してください")
 	}
-	if parsed.Type == "naddr" && (parsed.Kind != KindSchedulePoll || !gonostr.IsValidPublicKey(parsed.Pubkey)) {
+	if parsed.Type == "naddr" && (!calendarKind(parsed.Kind) || !gonostr.IsValidPublicKey(parsed.Pubkey)) {
 		return nil, errors.New("日程のnaddrが不正です")
 	}
 	if parsed.Type != "naddr" && !validHexID(parsed.Hex) {
 		return nil, errors.New("イベントIDが不正です")
 	}
-	if parsed.Type == "nevent" && parsed.Kind != 0 && parsed.Kind != KindSchedulePoll {
+	if parsed.Type == "nevent" && parsed.Kind != 0 && !calendarKind(parsed.Kind) {
 		return nil, errors.New("日程のイベントではありません")
+	}
+
+	rootKinds := []int{KindDateEvent, KindSchedulePoll, KindCalendar}
+	if parsed.Kind != 0 {
+		rootKinds = []int{parsed.Kind}
 	}
 
 	// Merge relays from identifier if present
@@ -461,14 +472,14 @@ func (c *Client) FetchScheduleWithVotes(ctx context.Context, relays []string, id
 		filters = append(filters, gonostr.Filter{
 			IDs:     []string{parsed.Hex},
 			Authors: optionalAuthor(parsed.Pubkey),
-			Kinds:   []int{KindSchedulePoll},
+			Kinds:   rootKinds,
 			Limit:   1,
 		})
 	}
 
 	if parsed.Identifier != "" {
 		f := gonostr.Filter{
-			Kinds: []int{KindSchedulePoll},
+			Kinds: rootKinds,
 			Tags:  gonostr.TagMap{"d": []string{parsed.Identifier}},
 			Limit: 1,
 		}
@@ -481,7 +492,7 @@ func (c *Client) FetchScheduleWithVotes(ctx context.Context, relays []string, id
 	// Also fallback query by d-tag for raw strings
 	if len(filters) == 0 {
 		filters = append(filters, gonostr.Filter{
-			Kinds: []int{KindSchedulePoll},
+			Kinds: rootKinds,
 			Tags:  gonostr.TagMap{"d": []string{identifier}},
 			Limit: 1,
 		})
@@ -496,7 +507,7 @@ func (c *Client) FetchScheduleWithVotes(ctx context.Context, relays []string, id
 	}
 	for _, ev := range pollEvents {
 		for _, filter := range filters {
-			if validEvent(ev, KindSchedulePoll) == nil && filter.Matches(ev) {
+			if validEvent(ev, ev.Kind) == nil && filter.Matches(ev) {
 				if pollEvent == nil || newer(int64(ev.CreatedAt), ev.ID, int64(pollEvent.CreatedAt), pollEvent.ID) {
 					pollEvent = ev
 				}
@@ -508,17 +519,19 @@ func (c *Client) FetchScheduleWithVotes(ctx context.Context, relays []string, id
 		return nil, fmt.Errorf("schedule not found for '%s' across relays", identifier)
 	}
 
-	schedule, err := decodeSchedule(pollEvent, allRelays, secKey)
+	var schedule *models.Schedule
+	candidateResponders := len(allRelays)
+	if pollEvent.Kind == KindCalendar || pollEvent.Kind == KindDateEvent || tagValue(pollEvent, "start") != "" {
+		schedule, candidateResponders, err = decodeNIP52(ctx, pollEvent, allRelays)
+	} else {
+		schedule, err = decodeSchedule(pollEvent, allRelays, secKey)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse schedule event: %w", err)
 	}
 
 	// Fetch votes for this poll
-	aTag := fmt.Sprintf("%d:%s:%s", KindSchedulePoll, schedule.HostPubKey, schedule.PollID)
-	voteFilters := []gonostr.Filter{{Kinds: []int{KindScheduleVote}, Tags: gonostr.TagMap{"a": []string{aTag}}, Limit: 2000}}
-	if len(schedule.TargetPubKeys) > 0 {
-		voteFilters[0].Authors = append(append([]string{}, schedule.TargetPubKeys...), schedule.HostPubKey)
-	}
+	voteFilters := voteFiltersFor(*schedule)
 
 	voteCtx, voteCancel := context.WithTimeout(ctx, 6*time.Second)
 	defer voteCancel()
@@ -538,9 +551,7 @@ func (c *Client) FetchScheduleWithVotes(ctx context.Context, relays []string, id
 				if !exists && len(votesMap) >= 2000 {
 					return nil, errors.New("回答数の上限に達しました。集計の完全性を確認できません")
 				}
-				if !exists || newer(vote.CreatedAt, vote.EventID, existing.CreatedAt, existing.EventID) {
-					votesMap[vote.PubKey] = vote
-				}
+				votesMap[vote.PubKey], _ = mergeParticipantVote(existing, *vote)
 			}
 		}
 	}
@@ -562,8 +573,8 @@ func (c *Client) FetchScheduleWithVotes(ctx context.Context, relays []string, id
 	summaries, bestSlots := AggregateVotes(*schedule, votesList)
 
 	warning := ""
-	if pollResponders < len(allRelays) || voteResponders < len(allRelays) {
-		warning = fmt.Sprintf("一部のリレーが応答しませんでした（日程 %d/%d、回答 %d/%d）。未取得の回答がある可能性があります。", pollResponders, len(allRelays), voteResponders, len(allRelays))
+	if candidateResponders < len(allRelays) || pollResponders < len(allRelays) || voteResponders < len(allRelays) {
+		warning = fmt.Sprintf("一部のリレーが応答しませんでした（日程 %d/%d、候補 %d/%d、回答 %d/%d）。未取得の回答がある可能性があります。", pollResponders, len(allRelays), candidateResponders, len(allRelays), voteResponders, len(allRelays))
 	}
 	if len(votesMap) >= 2000 {
 		warning = "回答数の上限に達しました。未取得の回答がある可能性があります。"
@@ -586,11 +597,7 @@ func (c *Client) StartLiveVoteSubscription(ctx context.Context, relays []string,
 	c.subCancels[coordinate(schedule)] = cancel
 	c.mu.Unlock()
 
-	aTag := fmt.Sprintf("%d:%s:%s", KindSchedulePoll, schedule.HostPubKey, schedule.PollID)
-	filters := []gonostr.Filter{{Kinds: []int{KindScheduleVote}, Tags: gonostr.TagMap{"a": []string{aTag}}, Limit: 2000}}
-	if len(schedule.TargetPubKeys) > 0 {
-		filters[0].Authors = append(append([]string{}, schedule.TargetPubKeys...), schedule.HostPubKey)
-	}
+	filters := voteFiltersFor(schedule)
 
 	go liveVotes(subCtx, relays, filters, schedule, secKey, func(v models.ParticipantVote) {
 		own, _ := gonostr.GetPublicKey(secKey)

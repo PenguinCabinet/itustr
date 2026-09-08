@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { models } from '../../wailsjs/go/models';
 import { CreateSchedule } from '../../wailsjs/go/main/App';
+import { slotDates, isoDateOffset } from '../slotDates';
 import { useToast } from '../context/ToastContext';
 
 interface CreateScheduleProps {
@@ -34,14 +35,13 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [location, setLocation] = useState('');
-  const [slots, setSlots] = useState<models.CandidateSlot[]>([
-    { id: 'opt_1', label: getFormattedDateOffset(1, '19:00〜21:00'), description: '' },
-    { id: 'opt_2', label: getFormattedDateOffset(2, '19:00〜21:00'), description: '' },
-    { id: 'opt_3', label: getFormattedDateOffset(3, '20:00〜22:00'), description: '' },
-  ]);
+  const [slots, setSlots] = useState<models.CandidateSlot[]>(() => [1, 2, 3].map((day) =>
+    new models.CandidateSlot({ id: crypto.randomUUID(), description: '', ...slotDates(isoDateOffset(day), '19:00', isoDateOffset(day), '21:00', false) })
+  ));
 
   // Slot manual input helper
-  const [customDate, setCustomDate] = useState(getISODateOffset(1));
+  const [customDate, setCustomDate] = useState(isoDateOffset(1));
+  const [customEndDate, setCustomEndDate] = useState(isoDateOffset(1));
   const [startTime, setStartTime] = useState('19:00');
   const [endTime, setEndTime] = useState('21:00');
   const [isAllDay, setIsAllDay] = useState(false);
@@ -60,29 +60,19 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
 
   // Quick preset adder
   const addPresetSlot = (daysOffset: number, timeStr: string) => {
-    const label = getFormattedDateOffset(daysOffset, timeStr);
-    const id = `opt_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-    setSlots((prev) => [...prev, { id, label, description: '' }]);
-    showToast(`候補日「${label}」を追加しました`, 'info');
+    const [start, end] = timeStr.split('〜');
+    const date = isoDateOffset(daysOffset);
+    const slot = new models.CandidateSlot({ id: crypto.randomUUID(), description: '', ...slotDates(date, start, date, end, false) });
+    setSlots((prev) => [...prev, slot]);
   };
 
   const handleAddCustomSlot = () => {
-    if (!customDate) {
-      showToast('日付を選択してください', 'error');
-      return;
-    }
-    const [year, month, day] = customDate.split('-');
-    const dateObj = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
-    const dayOfWeek = ['日', '月', '火', '水', '木', '金', '土'][dateObj.getDay()];
-    const dateFormatted = `${parseInt(month)}/${parseInt(day)} (${dayOfWeek})`;
-
-    const timeFormatted = isAllDay ? '終日' : `${startTime}〜${endTime}`;
-    const label = `${dateFormatted} ${timeFormatted}`;
-    const id = `opt_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-
-    setSlots((prev) => [...prev, { id, label, description: customSlotNote }]);
-    setCustomSlotNote('');
-    showToast('候補日時を追加しました', 'success');
+    try {
+      const dates = slotDates(customDate, startTime, customEndDate, endTime, isAllDay);
+      setSlots((prev) => [...prev, new models.CandidateSlot({ id: crypto.randomUUID(), description: customSlotNote, ...dates })]);
+      setCustomSlotNote('');
+      showToast('候補日時を追加しました', 'success');
+    } catch (err) { showToast(String(err), 'error'); }
   };
 
   const removeSlot = (id: string) => {
@@ -93,11 +83,6 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
     setSlots((prev) => prev.filter((s) => s.id !== id));
   };
 
-  const updateSlotLabel = (id: string, newLabel: string) => {
-    setSlots((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, label: newLabel } : s))
-    );
-  };
 
   const moveSlot = (index: number, direction: 'up' | 'down') => {
     const targetIdx = direction === 'up' ? index - 1 : index + 1;
@@ -152,6 +137,7 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
         slots: slots.map(
           (s, idx) =>
             new models.CandidateSlot({
+              ...s,
               id: s.id || `opt_${idx + 1}`,
               label: s.label,
               description: s.description || '',
@@ -288,7 +274,7 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
             }}
           >
             <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10, color: 'var(--text-secondary)' }}>
-              日時を追加:
+              日時を追加（時刻は端末のタイムゾーンで解釈します）:
             </div>
             <div
               style={{
@@ -305,12 +291,16 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
                 <input
                   type="date"
                   value={customDate}
-                  onChange={(e) => setCustomDate(e.target.value)}
+                  onChange={(e) => { setCustomDate(e.target.value); setCustomEndDate(e.target.value); }}
                   className="input-field"
                   style={{ padding: '8px 10px' }}
                 />
               </div>
 
+              {!isAllDay && <div>
+                <label style={{ fontSize: 11 }}>終了日</label>
+                <input type="date" className="input-field" value={customEndDate} onChange={(e) => setCustomEndDate(e.target.value)} />
+              </div>}
               {!isAllDay ? (
                 <>
                   <div>
@@ -402,7 +392,8 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
                 <input
                   type="text"
                   value={slot.label}
-                  onChange={(e) => updateSlotLabel(slot.id, e.target.value)}
+                  readOnly
+                  title="日時の変更は候補を削除し、日時入力から追加してください"
                   className="input-field"
                   style={{ flex: 1, padding: '6px 12px', fontSize: 14 }}
                 />
@@ -455,7 +446,7 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
                 checked={!isTargeted}
                 onChange={() => setIsTargeted(false)}
               />
-              全体に公開 (本文・回答を誰でも閲覧可能)
+              全体に公開 (NIP-52・本文と回答を誰でも閲覧可能)
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 14 }}>
               <input
@@ -464,7 +455,7 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
                 checked={isTargeted}
                 onChange={() => setIsTargeted(true)}
               />
-              招待制・本文と回答を暗号化 (主催者と招待者のみ)
+              招待制・本文と回答を暗号化 (itustr独自拡張・主催者と招待者のみ)
             </label>
           </div>
 
@@ -556,21 +547,3 @@ export const CreateScheduleView: React.FC<CreateScheduleProps> = ({
   );
 };
 
-// Helpers for dates
-function getISODateOffset(daysOffset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysOffset);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function getFormattedDateOffset(daysOffset: number, timeSlot: string): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysOffset);
-  const month = d.getMonth() + 1;
-  const day = d.getDate();
-  const dayOfWeek = ['日', '月', '火', '水', '木', '金', '土'][d.getDay()];
-  return `${month}/${day} (${dayOfWeek}) ${timeSlot}`;
-}

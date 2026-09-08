@@ -8,10 +8,10 @@
 
 ## 🌟 主な機能
 
-1. **ホストによる日程候補のブロードキャスト (Kind 31923)**:
+1. **ホストによる日程候補のブロードキャスト (NIP-52)**:
    - イベント名、説明、場所/配信URL、複数の候補日時スロットを設定。
    - 全体公開、または招待者・主催者向けに本文と回答を暗号化する招待制に対応。
-   - 複数リレーへの同時ブロードキャスト。
+   - 公開日程はカレンダー（31924）と候補ごとの日時イベント（31922/31923）として複数リレーに送信。
    - `nevent1...`、主催者公開鍵を含む `naddr1...` のワンクリック共有と定型文コピー。
 
 2. **参加者による 〇・△・× の回答とリアルタイム集計 (Kind 31925)**:
@@ -39,7 +39,7 @@
 ## 🛠 技術スタック
 
 - **Backend / Desktop GUI**: [Wails v2](https://wails.io/) + [Go](https://golang.org/)
-- **Nostr Library**: `github.com/nbd-wtf/go-nostr` (NIP-01, NIP-19, NIP-44)。日程調整の内容は独自仕様で、NIP-52完全互換ではありません。
+- **Nostr Library**: `github.com/nbd-wtf/go-nostr` (NIP-01, NIP-19, NIP-44, NIP-52)。公開日程はNIP-52、暗号化招待制は独自拡張です。
 - **Frontend**: React 19 + TypeScript + Vite
 - **Icons**: `lucide-react`
 - **Effects**: `canvas-confetti`
@@ -89,11 +89,16 @@ wails version
 
 | 種類 | Event Kind | 役割 | 主なタグ |
 |---|---|---|---|
-| **日程調整募集** | `Kind 31923` | ホストによる候補日時の提示 | `d`: pollId, `option`: slotId + label, `title`, `description`, `location`, `p`: 招待公開鍵 |
-| **日程回答 (RSVP)** | `Kind 31925` | 参加者による 〇 / △ / × 回答 | `d`: `itustr_vote_<hostPubkey>_<pollId>`, `a`: `31923:<hostPubkey>:<pollId>`, `p`: hostPubkey, `e`: pollEventId |
+| **公開候補一覧** | `31924` | カレンダー | `d`, `title`, 候補の座標を参照する複数の `a` |
+| **公開日時候補** | `31923` | 時刻のある候補 | `d`, `title`, `start`/`end` (Unix秒), `start_tzid`, `D` (UTC日) |
+| **公開終日候補** | `31922` | 日付単位の候補 | `d`, `title`, `start`/`end` (YYYY-MM-DD、終了日を含まない) |
+| **公開回答 (RSVP)** | `31925` | 候補ごとの参加可否 | `d`, `a`: 候補座標, `e`: 候補の版, `p`: 候補作成者, `status`: accepted / tentative / declined |
+| **暗号化招待制（独自拡張）** | `31923` / `31925` | 従来の日程・回答 | NIP-44封筒内に独自JSON |
 | **ユーザー情報** | `Kind 0` | プロフィール（名前、アバター等） | - |
 
 招待制日程の公開タグは `d` と `t` のみです。機密情報は宛先別のNIP-44暗号文に格納します。公開鍵・投稿時刻・イベント参照関係などのメタデータは公開されます。
+
+公開イベントの本文は説明、RSVPの本文はコメントです。[NIP-52](https://github.com/nostr-protocol/nips/blob/master/52.md)のカレンダーを候補一覧として扱い、候補ごとのRSVPを調整表に統合します。この「複数候補からの日程調整」という解釈はitustrの仕様です。他クライアントでは各候補が個別の予定として表示される場合があり、暗号化招待制は標準NIP-52クライアントでは読めません。旧形式の日程は引き続き読み込めますが、自動で再公開・変換はしません。
 
 ---
 
